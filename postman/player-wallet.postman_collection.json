@@ -1,0 +1,606 @@
+{
+  "info": {
+    "name": "Player Wallet API",
+    "description": "A player's journey through the wallet API, then the rules that must say no. Run the folders in order: each request builds on the one before.\n\nStart the API in test mode first (`npm run start:test`), so the `x-test-outcome` header can decide game results. Or run everything headless with `npm run test:postman`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "email", "value": "" },
+    { "key": "password", "value": "Str0ngPassw0rd" },
+    { "key": "token", "value": "" },
+    { "key": "playerId", "value": "" },
+    { "key": "rejectionMessage", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Runs after every request in the collection.",
+          "pm.test('answers within 1 second', () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+          "if (pm.response.code !== 204) {",
+          "  pm.test('answers with JSON', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('application/json'));",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1 · Player journey",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('the API is up', () => pm.expect(pm.response.json().status).to.equal('ok'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register a player with the welcome bonus",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/players",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"dateOfBirth\": \"1990-05-14\",\n  \"welcomeBonus\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A new email on every run, so the collection can run again and again.",
+                  "pm.collectionVariables.set('email', `postman.${Date.now()}@example.test`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const player = pm.response.json();",
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('new account starts unverified', () => pm.expect(player.verified).to.be.false);",
+                  "pm.test('new account starts at zero', () => pm.expect(player.balance).to.eql({ cash: '0.00', bonus: '0.00', total: '0.00' }));",
+                  "pm.test('no bonus until the first deposit', () => pm.expect(player.bonus).to.be.null);",
+                  "pm.collectionVariables.set('playerId', player.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Log in",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/sessions",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "const { token } = pm.response.json();",
+                  "pm.test('returns a session token', () => pm.expect(token).to.be.a('string').with.length.above(31));",
+                  "pm.collectionVariables.set('token', token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get my account",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/me" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const me = pm.response.json();",
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('it is the player who registered', () => {",
+                  "  pm.expect(me.id).to.equal(pm.collectionVariables.get('playerId'));",
+                  "  pm.expect(me.email).to.equal(pm.collectionVariables.get('email'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verify my identity",
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/me/verify" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('account is now verified', () => pm.expect(pm.response.json().verified).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deposit 50.00 (first deposit earns the bonus)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/me/deposits",
+            "body": { "mode": "raw", "raw": "{\n  \"amount\": \"50.00\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const result = pm.response.json();",
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('records the deposit and the bonus credit', () => pm.expect(result.transactions.map(t => t.type)).to.eql(['DEPOSIT', 'BONUS_CREDIT']));",
+                  "pm.test('50.00 cash plus a 50.00 bonus', () => pm.expect(result.balance).to.eql({ cash: '50.00', bonus: '50.00', total: '100.00' }));",
+                  "pm.test('bonus must be wagered 10 times', () => pm.expect(result.bonus.wageringRequired).to.equal('500.00'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Play a winning round of 10.00",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-test-outcome", "value": "win", "description": "Test mode only: forces a win." }
+            ],
+            "url": "{{baseUrl}}/api/me/rounds",
+            "body": { "mode": "raw", "raw": "{\n  \"stake\": \"10.00\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const round = pm.response.json();",
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('a win pays twice the stake', () => {",
+                  "  pm.expect(round.outcome).to.equal('win');",
+                  "  pm.expect(round.payout).to.equal('20.00');",
+                  "});",
+                  "pm.test('cash is 50 - 10 + 20 = 60.00', () => pm.expect(round.balance.cash).to.equal('60.00'));",
+                  "pm.test('the stake counts toward wagering', () => pm.expect(round.bonus.wagered).to.equal('10.00'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Play a losing round of 5.00",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-test-outcome", "value": "lose", "description": "Test mode only: forces a loss." }
+            ],
+            "url": "{{baseUrl}}/api/me/rounds",
+            "body": { "mode": "raw", "raw": "{\n  \"stake\": \"5.00\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const round = pm.response.json();",
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('a loss pays nothing', () => pm.expect(round.payout).to.equal('0.00'));",
+                  "pm.test('cash is now 55.00', () => pm.expect(round.balance.cash).to.equal('55.00'));",
+                  "pm.test('wagering is now 15.00', () => pm.expect(round.bonus.wagered).to.equal('15.00'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Withdraw 25.00, giving up the bonus",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/me/withdrawals",
+            "body": { "mode": "raw", "raw": "{\n  \"amount\": \"25.00\",\n  \"forfeitBonus\": true\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const result = pm.response.json();",
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('records the forfeit, then the withdrawal', () => pm.expect(result.transactions.map(t => t.type)).to.eql(['BONUS_FORFEIT', 'WITHDRAWAL']));",
+                  "pm.test('the whole bonus is forfeited', () => pm.expect(result.transactions[0].bonus).to.equal('-50.00'));",
+                  "pm.test('30.00 cash left, no bonus', () => {",
+                  "  pm.expect(result.balance).to.eql({ cash: '30.00', bonus: '0.00', total: '30.00' });",
+                  "  pm.expect(result.bonus).to.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Transaction history reconciles",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/me/transactions" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const history = pm.response.json();",
+                  "const oldestFirst = [...history].reverse();",
+                  "const cents = (amount) => Math.round(Number(amount) * 100);",
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('every balance change is listed, in order', () => pm.expect(oldestFirst.map(t => t.type)).to.eql(",
+                  "  ['DEPOSIT', 'BONUS_CREDIT', 'BET', 'WIN', 'BET', 'BONUS_FORFEIT', 'WITHDRAWAL']));",
+                  "pm.test('replaying the history gives each row\\'s balance', () => {",
+                  "  let cash = 0, bonus = 0;",
+                  "  for (const t of oldestFirst) {",
+                  "    cash += cents(t.cash);",
+                  "    bonus += cents(t.bonus);",
+                  "    pm.expect(cents(t.cashBalance), `cash after ${t.type}`).to.equal(cash);",
+                  "    pm.expect(cents(t.bonusBalance), `bonus after ${t.type}`).to.equal(bonus);",
+                  "  }",
+                  "  pm.expect(cash).to.equal(3000);",
+                  "  pm.expect(bonus).to.equal(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Round history",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/me/rounds" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const rounds = pm.response.json();",
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('two rounds, newest first', () => pm.expect(rounds.map(r => [r.outcome, r.stake, r.payout])).to.eql([",
+                  "  ['lose', '5.00', '0.00'],",
+                  "  ['win', '10.00', '20.00'],",
+                  "]));",
+                  "pm.test('both rounds were played during the bonus', () => rounds.forEach(r => pm.expect(r.bonusId).to.be.a('string')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Log out",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/sessions" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('status 204, no body', () => pm.response.to.have.status(204));"]
+              }
+            }
+          ]
+        },
+        {
+          "name": "The old token no longer works",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/me" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('UNAUTHENTICATED', () => pm.expect(pm.response.json().error.code).to.equal('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2 · Rules say no",
+      "item": [
+        {
+          "name": "Log in again",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/sessions",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('token', pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deposit below the minimum (9.99)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/me/deposits",
+            "body": { "mode": "raw", "raw": "{\n  \"amount\": \"9.99\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('AMOUNT_OUT_OF_RANGE', () => pm.expect(pm.response.json().error.code).to.equal('AMOUNT_OUT_OF_RANGE'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deposit with three decimals (10.001)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/me/deposits",
+            "body": { "mode": "raw", "raw": "{\n  \"amount\": \"10.001\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('INVALID_AMOUNT', () => pm.expect(pm.response.json().error.code).to.equal('INVALID_AMOUNT'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Withdraw more than the cash balance (30.01)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/me/withdrawals",
+            "body": { "mode": "raw", "raw": "{\n  \"amount\": \"30.01\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('INSUFFICIENT_FUNDS', () => pm.expect(pm.response.json().error.code).to.equal('INSUFFICIENT_FUNDS'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Stake above the maximum (100.01)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/me/rounds",
+            "body": { "mode": "raw", "raw": "{\n  \"stake\": \"100.01\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('AMOUNT_OUT_OF_RANGE', () => pm.expect(pm.response.json().error.code).to.equal('AMOUNT_OUT_OF_RANGE'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register an 18-year-old",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/players",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"young.{{$timestamp}}@example.test\",\n  \"password\": \"{{password}}\",\n  \"dateOfBirth\": \"{{eighteenYearsAgo}}\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Someone whose 18th birthday is today: one year too young.",
+                  "const today = new Date();",
+                  "const birthday = new Date(Date.UTC(today.getUTCFullYear() - 18, today.getUTCMonth(), today.getUTCDate()));",
+                  "pm.variables.set('eighteenYearsAgo', birthday.toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('UNDERAGE', () => pm.expect(pm.response.json().error.code).to.equal('UNDERAGE'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register the same email in capitals",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/players",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{upperEmail}}\",\n  \"password\": \"{{password}}\",\n  \"dateOfBirth\": \"1990-05-14\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.variables.set('upperEmail', pm.collectionVariables.get('email').toUpperCase());"]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('EMAIL_TAKEN', () => pm.expect(pm.response.json().error.code).to.equal('EMAIL_TAKEN'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Log in with a wrong password",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/sessions",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"Wr0ngPassword\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('INVALID_CREDENTIALS', () => pm.expect(pm.response.json().error.code).to.equal('INVALID_CREDENTIALS'));",
+                  "pm.collectionVariables.set('rejectionMessage', pm.response.json().error.message);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Log in with an unknown email",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/sessions",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"nobody.{{$timestamp}}@example.test\",\n  \"password\": \"{{password}}\"\n}" }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('same answer as a wrong password, so it reveals nothing', () =>",
+                  "  pm.expect(pm.response.json().error.message).to.equal(pm.collectionVariables.get('rejectionMessage')));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Request with no token",
+          "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/me" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('UNAUTHENTICATED', () => pm.expect(pm.response.json().error.code).to.equal('UNAUTHENTICATED'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Nothing changed after all those refusals",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/me" },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('still 30.00 cash and no bonus', () => pm.expect(pm.response.json().balance).to.eql({ cash: '30.00', bonus: '0.00', total: '30.00' }));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

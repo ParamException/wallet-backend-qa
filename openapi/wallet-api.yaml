@@ -1,0 +1,405 @@
+openapi: 3.1.0
+info:
+  title: Player Wallet API
+  version: 1.0.0
+  description: |
+    A demo wallet for an online casino. Pretend money only.
+
+    - Amounts in responses are strings with exactly two decimals, for example `"50.00"`.
+    - Amounts in requests may be a string or a number, with at most two decimals.
+    - Errors always look like `{ "error": { "code": "...", "message": "..." } }`.
+
+    The business rules behind each response are in `docs/requirements.md`.
+servers:
+  - url: http://localhost:3000
+tags:
+  - name: Accounts
+  - name: Money
+  - name: Game
+security:
+  - bearerAuth: []
+
+paths:
+  /api/health:
+    get:
+      summary: Is the API up?
+      security: []
+      responses:
+        '200':
+          description: The API is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                additionalProperties: false
+                properties:
+                  status: { const: ok }
+
+  /api/players:
+    post:
+      tags: [Accounts]
+      summary: Register a player
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NewPlayer' }
+      responses:
+        '201':
+          description: The new account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleBroken' }
+
+  /api/sessions:
+    post:
+      tags: [Accounts]
+      summary: Log in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '201':
+          description: A session token for the Authorization header.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Accounts]
+      summary: Log out
+      responses:
+        '204': { description: Logged out. The token no longer works. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/me:
+    get:
+      tags: [Accounts]
+      summary: My account and balances
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/me/verify:
+    post:
+      tags: [Accounts]
+      summary: Verify my identity (simulated, passes at once)
+      responses:
+        '200':
+          description: The account, now verified.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Profile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/me/transactions:
+    get:
+      tags: [Money]
+      summary: My transaction history, newest first
+      responses:
+        '200':
+          description: Every balance change on the account.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Transaction' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/me/deposits:
+    post:
+      tags: [Money]
+      summary: Deposit money
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount: { $ref: '#/components/schemas/AmountInput' }
+      responses:
+        '201':
+          description: The deposit, plus the welcome bonus if this was the first deposit of an opted-in player.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MoneyResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/RuleBroken' }
+
+  /api/me/withdrawals:
+    post:
+      tags: [Money]
+      summary: Withdraw cash
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount: { $ref: '#/components/schemas/AmountInput' }
+                forfeitBonus:
+                  type: boolean
+                  description: Must be true to withdraw while a bonus is active. The bonus is then lost.
+      responses:
+        '201':
+          description: The withdrawal, plus the bonus forfeit if there was one.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MoneyResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/RuleBroken' }
+
+  /api/me/rounds:
+    get:
+      tags: [Game]
+      summary: My game rounds, newest first
+      responses:
+        '200':
+          description: Every round played.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Round' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [Game]
+      summary: Play a round
+      description: A win pays twice the stake. The stake is paid from cash first, then from bonus funds.
+      parameters:
+        - name: x-test-outcome
+          in: header
+          required: false
+          description: Test mode only. Forces the round to win or lose.
+          schema: { type: string, enum: [win, lose] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stake]
+              properties:
+                stake: { $ref: '#/components/schemas/AmountInput' }
+      responses:
+        '201':
+          description: The round and the balance changes it caused.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RoundResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/RuleBroken' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  responses:
+    BadRequest:
+      description: The request is malformed (bad JSON, bad amount, bad email, weak password...).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Not logged in, or wrong email or password.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Not allowed for this account yet (for example, not verified).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Conflicts with the account's state (email taken, bonus forfeit not confirmed).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RuleBroken:
+      description: Well formed, but breaks a business rule (amount out of range, not enough money, underage).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+
+  schemas:
+    Money:
+      type: string
+      pattern: '^-?\d+\.\d{2}$'
+      examples: ['50.00', '-10.00']
+
+    AmountInput:
+      oneOf:
+        - type: string
+          pattern: '^\d+(\.\d{1,2})?$'
+        - type: number
+          minimum: 0
+      examples: ['50.00']
+
+    Id:
+      type: string
+      format: uuid
+
+    Timestamp:
+      type: string
+      format: date-time
+
+    NewPlayer:
+      type: object
+      required: [email, password, dateOfBirth]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, maxLength: 128 }
+        dateOfBirth: { type: string, format: date }
+        welcomeBonus: { type: boolean, default: false }
+
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string }
+        password: { type: string }
+
+    Session:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token: { type: string, minLength: 32 }
+
+    Balance:
+      type: object
+      required: [cash, bonus, total]
+      additionalProperties: false
+      properties:
+        cash: { $ref: '#/components/schemas/Money' }
+        bonus: { $ref: '#/components/schemas/Money' }
+        total: { $ref: '#/components/schemas/Money' }
+
+    ActiveBonus:
+      type: object
+      required: [id, amount, wageringRequired, wagered, wageringRemaining]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        amount: { $ref: '#/components/schemas/Money' }
+        wageringRequired: { $ref: '#/components/schemas/Money' }
+        wagered: { $ref: '#/components/schemas/Money' }
+        wageringRemaining: { $ref: '#/components/schemas/Money' }
+
+    Profile:
+      type: object
+      required: [id, email, dateOfBirth, verified, createdAt, balance, bonus]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        email: { type: string, format: email }
+        dateOfBirth: { type: string, format: date }
+        verified: { type: boolean }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+        balance: { $ref: '#/components/schemas/Balance' }
+        bonus:
+          anyOf:
+            - $ref: '#/components/schemas/ActiveBonus'
+            - type: 'null'
+
+    Transaction:
+      type: object
+      required: [id, type, cash, bonus, cashBalance, bonusBalance, roundId, bonusId, createdAt]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        type:
+          type: string
+          enum: [DEPOSIT, WITHDRAWAL, BET, WIN, BONUS_CREDIT, BONUS_CONVERT, BONUS_FORFEIT]
+        cash: { $ref: '#/components/schemas/Money' }
+        bonus: { $ref: '#/components/schemas/Money' }
+        cashBalance: { $ref: '#/components/schemas/Money' }
+        bonusBalance: { $ref: '#/components/schemas/Money' }
+        roundId:
+          anyOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+        bonusId:
+          anyOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+
+    Round:
+      type: object
+      required: [id, stake, outcome, payout, bonusId, createdAt]
+      additionalProperties: false
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        stake: { $ref: '#/components/schemas/Money' }
+        outcome: { type: string, enum: [win, lose] }
+        payout: { $ref: '#/components/schemas/Money' }
+        bonusId:
+          anyOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+
+    MoneyResult:
+      type: object
+      required: [transactions, balance, bonus]
+      additionalProperties: false
+      properties:
+        transactions:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Transaction' }
+        balance: { $ref: '#/components/schemas/Balance' }
+        bonus:
+          anyOf:
+            - $ref: '#/components/schemas/ActiveBonus'
+            - type: 'null'
+
+    RoundResult:
+      type: object
+      required: [roundId, outcome, payout, transactions, balance, bonus]
+      additionalProperties: false
+      properties:
+        roundId: { $ref: '#/components/schemas/Id' }
+        outcome: { type: string, enum: [win, lose] }
+        payout: { $ref: '#/components/schemas/Money' }
+        transactions:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Transaction' }
+        balance: { $ref: '#/components/schemas/Balance' }
+        bonus:
+          anyOf:
+            - $ref: '#/components/schemas/ActiveBonus'
+            - type: 'null'
+
+    Error:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          additionalProperties: false
+          properties:
+            code: { type: string, pattern: '^[A-Z_]+$' }
+            message: { type: string, minLength: 1 }

@@ -1,0 +1,31 @@
+{
+  "name": "wallet-backend-qa",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend QA for a casino player wallet: SQL reconciliation, API-vs-database checks, OpenAPI contract tests and a Postman collection.",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning app/start.mjs",
+    "start:test": "node --disable-warning=ExperimentalWarning app/start.mjs --test-mode",
+    "test": "playwright test",
+    "test:postman": "node --disable-warning=ExperimentalWarning scripts/run-postman.mjs",
+    "reconcile": "node --disable-warning=ExperimentalWarning scripts/reconcile.mjs",
+    "typecheck": "tsc --noEmit",
+    "report": "playwright show-report"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "swagger-ui-express": "^5.0.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "newman": "^6.2.3",
+    "typescript": "^7.1.2"
+  }
+}
